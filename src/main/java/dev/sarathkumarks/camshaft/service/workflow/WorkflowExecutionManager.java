@@ -112,7 +112,7 @@ public class WorkflowExecutionManager {
         }
 
         runSupersedePolicy.supersede(
-                workflow.getKey(), request.sourcePersonId(), request.triggerPayload(), request.domainEventId());
+                workflow.getKey(), request.subjectId(), request.triggerPayload(), request.domainEventId());
 
         OffsetDateTime now = OffsetDateTime.now(clock);
 
@@ -127,7 +127,7 @@ public class WorkflowExecutionManager {
         run.setEventId(request.eventId());
         run.setWebhookEventId(request.webhookEventId());
         run.setDomainEventId(request.domainEventId());
-        run.setSourcePersonId(request.sourcePersonId());
+        run.setSubjectId(request.subjectId());
         run.setStatus(WorkflowRunStatus.PENDING);
         run.setIdempotencyKey(idempotencyKey);
         // Set explicitly so test Clocks reach runStartedAt; entity @PrePersist uses system clock.
@@ -241,7 +241,7 @@ public class WorkflowExecutionManager {
         StringJoiner joiner = new StringJoiner("|");
         joiner.add(KeyNormalizationHelper.normalizeWorkflowKeyOrEmpty(request.workflowKey()));
         joiner.add(normalize(request.source()));
-        joiner.add(normalize(request.sourcePersonId()));
+        joiner.add(normalize(request.subjectId()));
         if (hasText(request.eventId())) {
             joiner.add("EVENT");
             joiner.add(request.eventId().trim());

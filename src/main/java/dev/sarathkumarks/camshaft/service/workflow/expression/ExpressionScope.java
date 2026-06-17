@@ -14,7 +14,7 @@ import java.util.Map;
  * <p>Top-level keys exposed to workflow authors:
  * <ul>
  *   <li>{@code event.payload} — the webhook payload that started the run</li>
- *   <li>{@code sourcePersonId} — string ID of the person the run operates on</li>
+ *   <li>{@code subjectId} — string ID of the subject the run operates on</li>
  *   <li>{@code person} — locally-snapshotted person details (Map of
  *       {@code persons.person_details} plus {@code kind}); empty map if no snapshot
  *       exists. Always present in scope for consistency, even when empty.</li>
@@ -34,7 +34,7 @@ public record ExpressionScope(Map<String, Object> data) {
         scope.put("event", Map.of("payload",
                 runContext.triggerPayload() != null ? runContext.triggerPayload() : Map.of()));
 
-        scope.put("sourcePersonId", runContext.sourcePersonId() != null ? runContext.sourcePersonId() : "");
+        scope.put("subjectId", runContext.subjectId() != null ? runContext.subjectId() : "");
 
         scope.put("person", runContext.person() != null ? runContext.person() : Map.of());
 

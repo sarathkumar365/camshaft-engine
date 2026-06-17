@@ -7,7 +7,7 @@ public record WorkflowPlanRequest(
         String source,
         String eventId,
         Long webhookEventId,
-        String sourcePersonId,
+        String subjectId,
         Map<String, Object> triggerPayload,
         Long domainEventId) {
 
@@ -17,8 +17,8 @@ public record WorkflowPlanRequest(
             String source,
             String eventId,
             Long webhookEventId,
-            String sourcePersonId,
+            String subjectId,
             Map<String, Object> triggerPayload) {
-        this(workflowKey, source, eventId, webhookEventId, sourcePersonId, triggerPayload, null);
+        this(workflowKey, source, eventId, webhookEventId, subjectId, triggerPayload, null);
     }
 }

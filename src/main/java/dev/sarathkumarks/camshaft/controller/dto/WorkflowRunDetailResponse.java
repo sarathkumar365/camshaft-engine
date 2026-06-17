@@ -13,7 +13,7 @@ public record WorkflowRunDetailResponse(
         OffsetDateTime startedAt,
         OffsetDateTime completedAt,
         Map<String, Object> triggerPayload,
-        String sourcePersonId,
+        String subjectId,
         String eventId,
         List<WorkflowRunStepDetail> steps) {
 }

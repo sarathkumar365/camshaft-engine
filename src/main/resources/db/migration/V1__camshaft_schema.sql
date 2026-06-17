@@ -2,8 +2,9 @@
 -- Camshaft engine baseline schema.
 --
 -- Consolidates the host's V10 (create) + V11 (version_number / ARCHIVED)
--- + V16 (step_state) + V23 (domain_event_id), with the V21 column rename
--- (source_lead_id -> source_person_id) already applied.
+-- + V16 (step_state) + V23 (domain_event_id). The host's run-subject column
+-- (source_lead_id, later source_person_id) is generalized here to the
+-- engine-neutral subject_id.
 --
 -- Two business foreign keys present in the host are intentionally DROPPED:
 --   * workflow_runs.webhook_event_id -> webhook_events(id)
@@ -58,7 +59,7 @@ CREATE TABLE workflow_runs (
     event_id                VARCHAR(255),
     webhook_event_id        BIGINT,
     domain_event_id         BIGINT,
-    source_person_id        VARCHAR(255),
+    subject_id              VARCHAR(255),
     status                  VARCHAR(32)     NOT NULL,
     reason_code             VARCHAR(64),
     idempotency_key         VARCHAR(255)    NOT NULL,

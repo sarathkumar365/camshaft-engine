@@ -115,7 +115,7 @@ public class WorkflowStepExecutionService {
                 claimedStep.runId(),
                 claimedStep.id(),
                 claimedStep.nodeId(),
-                run.getSourcePersonId(),
+                run.getSubjectId(),
                 rawConfig,
                 resolvedConfig,
                 runContext,
@@ -236,7 +236,7 @@ public class WorkflowStepExecutionService {
         RunContextRequest contributorRequest = new RunContextRequest(
                 run.getId(),
                 run.getWorkflowKey(),
-                run.getSourcePersonId(),
+                run.getSubjectId(),
                 run.getWebhookEventId() != null ? String.valueOf(run.getWebhookEventId()) : null,
                 nowInstant);
         Map<String, Map<String, Object>> contributed = new LinkedHashMap<>();
@@ -248,7 +248,7 @@ public class WorkflowStepExecutionService {
         return new RunContext(
                 metadata,
                 run.getTriggerPayload() != null ? run.getTriggerPayload() : Map.of(),
-                run.getSourcePersonId(),
+                run.getSubjectId(),
                 contributed.getOrDefault("person", Map.of()),
                 contributed.getOrDefault("now", Map.of()),
                 stepOutputs);

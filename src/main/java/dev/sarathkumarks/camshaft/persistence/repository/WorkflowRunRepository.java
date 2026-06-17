@@ -51,13 +51,13 @@ public interface WorkflowRunRepository extends JpaRepository<WorkflowRunEntity, 
      * Top 10 most recent runs for a person, ordered by created_at then id
      * (both DESC). Used by the persons detail endpoint's timeline aggregation.
      */
-    List<WorkflowRunEntity> findTop10BySourcePersonIdOrderByCreatedAtDescIdDesc(String sourcePersonId);
+    List<WorkflowRunEntity> findTop10BySubjectIdOrderByCreatedAtDescIdDesc(String subjectId);
 
     /**
      * Active runs for a (workflow, person) pair in a given status. Phase 5
      * field-aware supersede queries this for {@code PENDING} runs to find the
      * in-flight run a newer event should cancel.
      */
-    List<WorkflowRunEntity> findByWorkflowKeyAndSourcePersonIdAndStatus(
-            String workflowKey, String sourcePersonId, WorkflowRunStatus status);
+    List<WorkflowRunEntity> findByWorkflowKeyAndSubjectIdAndStatus(
+            String workflowKey, String subjectId, WorkflowRunStatus status);
 }

@@ -6,7 +6,7 @@ public record StepExecutionContext(
         long runId,
         long stepId,
         String nodeId,
-        String sourcePersonId,
+        String subjectId,
         Map<String, Object> rawConfig,
         Map<String, Object> resolvedConfig,
         RunContext runContext,
@@ -22,10 +22,10 @@ public record StepExecutionContext(
             long runId,
             long stepId,
             String nodeId,
-            String sourcePersonId,
+            String subjectId,
             Map<String, Object> rawConfig,
             Map<String, Object> resolvedConfig,
             RunContext runContext) {
-        this(runId, stepId, nodeId, sourcePersonId, rawConfig, resolvedConfig, runContext, Map.of());
+        this(runId, stepId, nodeId, subjectId, rawConfig, resolvedConfig, runContext, Map.of());
     }
 }

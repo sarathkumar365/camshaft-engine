@@ -15,11 +15,11 @@ import java.util.Map;
  *
  * @param metadata        run-identifying metadata
  * @param triggerPayload  the webhook payload that started the run
- * @param sourcePersonId  the FUB person ID this run operates on (may be null
- *                        for workflows triggered by non-person events)
+ * @param subjectId       the subject ID this run operates on (may be null
+ *                        for triggers not scoped to a subject)
  * @param person          the locally-snapshotted person details (Map view of
  *                        {@code persons.person_details} plus {@code kind}); empty
- *                        map when no snapshot exists or {@code sourcePersonId} is
+ *                        map when no snapshot exists or {@code subjectId} is
  *                        null. See
  *                        {@link dev.sarathkumarks.camshaft.service.person.PersonSnapshotResolver}
  * @param now             time-of-day flags resolved at step execution from
@@ -33,7 +33,7 @@ import java.util.Map;
 public record RunContext(
         RunMetadata metadata,
         Map<String, Object> triggerPayload,
-        String sourcePersonId,
+        String subjectId,
         Map<String, Object> person,
         Map<String, Object> now,
         Map<String, Map<String, Object>> stepOutputs) {

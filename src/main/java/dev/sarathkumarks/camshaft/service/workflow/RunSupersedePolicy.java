@@ -28,7 +28,7 @@ import org.springframework.stereotype.Component;
  * {@code person.state_changed} payloads carry {@code changed_fields}; append events
  * (call/note) and {@code person.created} carry none, so they neither supersede nor are
  * superseded (empty field-set short-circuits). The identity key is
- * {@code (workflow_key, source_person_id)} — the run's only identity today. If a second
+ * {@code (workflow_key, subject_id)} — the run's only identity today. If a second
  * stateful entity ever emits {@code *.state_changed}, generalize the identity key here;
  * the field-overlap logic carries over unchanged.
  */
@@ -47,27 +47,27 @@ public class RunSupersedePolicy {
     }
 
     /**
-     * Cancel any in-flight run for {@code (workflowKey, sourcePersonId)} whose triggering
+     * Cancel any in-flight run for {@code (workflowKey, subjectId)} whose triggering
      * change-set overlaps {@code triggerPayload}'s. Call after the idempotency check so a
      * webhook replay never supersedes. No-op when there is no person, no change-set, or no
      * field overlap.
      */
-    public void supersede(String workflowKey, String sourcePersonId,
+    public void supersede(String workflowKey, String subjectId,
             Map<String, Object> triggerPayload, Long byDomainEventId) {
-        if (sourcePersonId == null || sourcePersonId.isBlank()) {
+        if (subjectId == null || subjectId.isBlank()) {
             return;
         }
         Set<String> incoming = changedFields(triggerPayload);
         if (incoming.isEmpty()) {
             return;
         }
-        List<WorkflowRunEntity> active = runRepository.findByWorkflowKeyAndSourcePersonIdAndStatus(
-                workflowKey, sourcePersonId, WorkflowRunStatus.PENDING);
+        List<WorkflowRunEntity> active = runRepository.findByWorkflowKeyAndSubjectIdAndStatus(
+                workflowKey, subjectId, WorkflowRunStatus.PENDING);
         for (WorkflowRunEntity candidate : active) {
             Set<String> candidateFields = changedFields(candidate.getTriggerPayload());
             if (incoming.stream().anyMatch(candidateFields::contains)) {
-                log.info("Superseding in-flight run runId={} workflowKey={} sourcePersonId={} byDomainEventId={} overlap={}",
-                        candidate.getId(), workflowKey, sourcePersonId, byDomainEventId, incoming);
+                log.info("Superseding in-flight run runId={} workflowKey={} subjectId={} byDomainEventId={} overlap={}",
+                        candidate.getId(), workflowKey, subjectId, byDomainEventId, incoming);
                 runControlService.supersede(candidate.getId(), byDomainEventId);
             }
         }
