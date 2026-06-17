@@ -10,8 +10,8 @@ steps and context through small extension points.
 
 ## Status
 
-`0.1.0-SNAPSHOT` — early. Extracted from a production automation engine and being
-hardened into a standalone library. Spring Boot 4 / Java 21, Postgres-backed.
+`0.1.0-SNAPSHOT` — early, and being hardened into a standalone library.
+Spring Boot 4 / Java 21, Postgres-backed.
 
 ## What's in the box
 
