@@ -9,9 +9,26 @@
 >
 > IDs are stable so Doc-3 ↔ test-method names ↔ Doc-2 invariants stay traceable.
 > `⚠` marks a scenario expected to **expose a suspected defect** — if it passes,
-> great; if it fails, you found a real bug.
+> great; if it fails, you found a real bug. `✎` marks a **characterization**
+> scenario: it pins *current, surprising* behaviour so a future refactor notices
+> the change — it does **not** defend a known-correct spec. (Read its `Kills:` as
+> "flags/locks-in", not "regression of correct behaviour".)
 
 Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 2.
+
+> **Revision note (post-implementation-review).** This catalog was re-audited
+> against the engine source at current `HEAD` (it was first written at commit
+> `d53b928`). Corrections folded in: NF-06 inverted (the `batch-size` dead-config
+> it guarded is fixed — the shipped property is now `claim-batch-size`); U-JE-04
+> split (invalid-syntax *warns*, unknown-path is *silent*); U-ES-01 immutability
+> narrowed to top-level. New scenarios added from the review: **C-FIN-01**
+> (concurrent cancel vs. finalize → terminal overwrite — a real, previously
+> untested defect), **IT-EX-16** (silent hung run via a starved join),
+> **IT-EX-17** (premature join via duplicate edge), **IT-EX-18** (reschedule
+> non-termination), **CH-10** (throwing `RunContextContributor`), **U-JE-09**
+> (multiline template), **U-BR-15** (`EXPRESSION_EVAL_ERROR` dead-path),
+> **U-GV-15** (empty transition list). The §8 concurrency scenarios now carry an
+> explicit **barrier discipline** requirement — without it they false-pass.
 
 ---
 
@@ -49,11 +66,13 @@ Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 
 | U-JE-01 | Whole-string `{{ event.payload.n }}` with `n=5` (int) → returns **Integer 5** (type preserved), not `"5"`. | Type-preservation regression (config values silently stringified). |
 | U-JE-02 | Mixed `"hi {{ person.name }}!"` → `"hi Alice!"`; null result → empty segment. | Interpolation/stringify. |
 | U-JE-03 | No braces → input returned unchanged (incl. strings containing `{`). | Over-eager matching. |
-| U-JE-04 ⚠ | Syntactically invalid expr / unknown path → **null** (not throw), warn logged. | The "known issue #10" silent-null contract; ensures callers handle null. |
+| U-JE-04a ⚠ | **Syntactically invalid** expr (compile/eval throws) → **null** (not throw out), **warn logged** (caught at `evaluateExpression`). | The "known issue #10" silent-null contract on a *throwing* expression. |
+| U-JE-04b ⚠ | **Valid expr, unknown/missing path** (e.g. `event.payload.nope`) → **null**, **no warning** (JSONata returns null without throwing). | Distinct path from 04a — do **not** assert a log line here; a typo'd path degrades *silently*. (The original U-JE-04 conflated these two.) |
 | U-JE-05 | Object/array literal `{{ {"a":1} }}` (full) → returns a Map; in interpolation → Java `toString`. | `}}` boundary / non-greedy regex. |
 | U-JE-06 | Multiple templates in one string each replaced; `Matcher.quoteReplacement` handles `$`/`\` in values. | Replacement-escaping bugs. |
 | U-JE-07 | `null` template → null; blank predicate → null; `isValidExpression` true/false on compile. | Null/blank contracts. |
 | U-JE-08 | Unicode + very long (1MB) interpolated value round-trips. | Buffer/encoding. |
+| U-JE-09 ⚠ | A `{{ … }}` whose **expression spans a newline** → **does not match** (regex `(.+?)` has no `DOTALL`), so the literal `{{…}}` is returned **unresolved**. | Multiline-template blind spot; assert current (surprising) no-match rather than assuming resolution. |
 
 ### 1.3 `BranchOnFieldWorkflowStep` (drive `execute` with a hand-built `StepExecutionContext`)
 | ID | Given / When / Then | Kills |
@@ -71,7 +90,8 @@ Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 
 | U-BR-11 | Unknown `op`/`match` string → `CONFIG_INVALID` with the allowed list. | Enum mapping. |
 | U-BR-12 ⚠ | `field` resolves via the **real** Jsonata evaluator to null on a typo → leaf reads as "missing"/no-match (silent), **not** `EXPRESSION_EVAL_ERROR`. | Documents the silent-misconfig trap. |
 | U-BR-13 | `NaN` numeric field never equals itself or any value. | IEEE comparison surprise. |
-| U-BR-14 | `outputs` include `expressionResult` (+ `matchResult`, and `matchedValue` only for a top-level leaf). | Output contract for downstream steps. |
+| U-BR-14 | `outputs` include `expressionResult` (+ `matchResult`, and `matchedValue` only for a top-level **leaf that produced a match value** — i.e. `equalsAny`/`containsAny`; a top-level `exists`/`missing` leaf matches but emits **no** `matchedValue`). | Output contract for downstream steps. |
+| U-BR-15 ⚠ | The `EXPRESSION_EVAL_ERROR` result code is **effectively unreachable** with the shipped evaluator: both emit sites require `evaluate*` to *throw*, but `JsonataExpressionEvaluator` swallows every exception to `null`. Assert it does **not** appear for a bad expression/field (you get a no-match instead), and document the dead path. | Dead-code / silent-misconfig contract (pairs with U-BR-12). |
 
 ### 1.4 `WorkflowGraphValidator` (inject a registry with known test types)
 | ID | Given / When / Then | Kills |
@@ -90,6 +110,7 @@ Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 
 | U-GV-12 ⚠ `prop` | **Deep linear chain** (e.g. 20k nodes) → recursive `dfsHasCycle` risks `StackOverflowError`. | Unbounded recursion (scalability). |
 | U-GV-13 ⚠ | **Single node**, `transitions:{}` → **validates OK** (but will fail at runtime, see X-TR-02). | Validate-vs-runtime gap. |
 | U-GV-14 | Custom `GraphValidationRule` beans are invoked per node and their errors surface. | SPI wiring. |
+| U-GV-15 ⚠ | A transition to an **empty list** `{"DONE": []}` → **validates OK** (the target loop is empty, so no error). Combined with a node reachable via *another* code, this is a runtime liveness trap (see IT-EX-16). | Empty-list validate-vs-runtime gap (sibling of U-GV-13). |
 
 ### 1.5 Small units
 | ID | Given / When / Then | Kills |
@@ -97,7 +118,7 @@ Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 
 | U-KN-01 | `KeyNormalizationHelper`: null→null, `"  "`→null, `"  k "`→`"k"`; `…OrEmpty` never null. | Key normalisation (feeds idempotency + lookups). |
 | U-IK-01 | `buildIdempotencyKey` (via reflection or a thin seam): stable for same inputs; `source`/`subjectId` case-folded; `eventId` case-sensitive & trimmed; no-eventId fallback collapses. | Idempotency fingerprint. |
 | U-IK-02 ⚠ | `subjectId="abc"` vs `"ABC"` → **same** idempotency key. | Case-folding asymmetry vs supersession. |
-| U-ES-01 | `ExpressionScope.from`: all keys present even when fields null/empty (`subjectId`→`""`, maps→`{}`); immutability. | Scope contract. |
+| U-ES-01 | `ExpressionScope.from`: all keys present even when fields null/empty (`subjectId`→`""`, maps→`{}`); **top-level** map is immutable (`Map.copyOf`). **Caveat:** immutability is *shallow* — the nested `steps` block is a plain `HashMap` holding values by reference, so do **not** assert deep immutability. | Scope contract (shallow). |
 | U-SR-01 | `StepExecutionResult` factories set flags correctly (`reschedule` has `reschedule=true`; `transientFailure` flag). | Result record. |
 | U-RC-01 | `WorkflowStepExecutionService` ctor throws on **duplicate `RunContextContributor.key()`**. | Startup invariant. |
 | U-RG-01 | `WorkflowStepRegistry` ctor throws on **duplicate step id**; `get(null)`→empty. | Registry invariant. |
@@ -151,7 +172,7 @@ Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 
 | IT-EX-03 | Fan-out A→[B,C]: after A, both B and C PENDING and due. | Fan-out activation. |
 | IT-EX-04 | Diamond A→[B,C]→D (single worker, sequential): after **both** B,C complete, D activates exactly once; run COMPLETED. | **I-EXEC-1** join (sequential baseline before the concurrency version C-EX-01). |
 | IT-EX-05 | Terminal transition `{terminal:"X"}` → run COMPLETED `reason_code=X`, remaining WAITING/PENDING steps SKIPPED. | **I-EXEC-3**. |
-| IT-EX-06 ⚠ | Terminal reason that *looks* like failure (e.g. `{terminal:"ABORTED"}`) → run still **COMPLETED** (not FAILED). | Terminal-always-completes semantics. |
+| IT-EX-06 ✎ | Terminal reason that *looks* like failure (e.g. `{terminal:"ABORTED"}`) → run still **COMPLETED** (not FAILED), `reason_code=ABORTED`. | Characterizes terminal-always-completes (a status only goes FAILED via a failed step). |
 | IT-TR-01 | Step returns a result code with **no** transition → run FAILED `TRANSITION_NOT_DEFINED`. | **I-EXEC-2**. |
 | IT-TR-02 ⚠ | Single-node graph, step returns `DONE` but `transitions:{}` → run FAILED at runtime (despite passing validation, U-GV-13). | Validate-vs-runtime gap. |
 | IT-EX-07 | Run already non-PENDING when its step is claimed → step SKIPPED (`skipClaimedStepForNonPendingRun`), no execution. | **I-CLAIM-2** at executor. |
@@ -161,8 +182,11 @@ Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 
 | IT-EX-11 | RunContext rebuilt per step: a contributor returning time-derived data sees the **advanced** Clock on the later step. | Per-step eager context. |
 | IT-EX-12 | `reschedule(nextDueAt=now+10m, patch)` → step PENDING, `due_at` updated, `step_state` merged; re-execute after Clock advance continues. | Self-delay / long-poll loop. |
 | IT-EX-13 | `reschedule(nextDueAt=null)` → `due_at=now` (immediate re-due). | Null next-due default. |
-| IT-EX-14 ⚠ | Duplicate successor id in a transition list `["D","D"]` → `pending_dependency_count` decremented twice (can go negative) but D activates once. | Negative-count / double-decrement. |
-| IT-EX-15 | Cancel a run while one step is PROCESSING; finish that step (success) → step COMPLETED, successors remain SKIPPED (WAITING-only guard), run stays CANCELED (terminal not overwritten). | **I-EXEC-4** + cancel-during-processing. |
+| IT-EX-14 ✎ | Duplicate successor id `["D","D"]` where D has **only** that predecessor (materialised count = 1, because `buildPredecessorMap` dedupes sources into a `Set`) → decremented twice (count ends **−1**) but D activates once (status guard). | Characterizes negative-count / double-decrement (harmless: guard is `≤0` + status-gated). |
+| IT-EX-15 | Cancel a run **then** claim/execute its PROCESSING step **sequentially** → `executeClaimedStep` re-loads the run, sees non-PENDING, marks the step SKIPPED, no execution. **Note:** this passes *trivially* and does **not** prove I-EXEC-4 under concurrency — the cancel-races-finalize case is **C-FIN-01**. | Cancel-before-execute (sequential baseline only). |
+| IT-EX-16 ⚠ | **Silent hung run.** Graph `A→{X:["B"], Y:[]}`, B `WAITING_DEPENDENCY(count=1)`; A executes and returns **`Y`** (the empty-list / unwired branch) → B is never decremented, `due_at` stays null, `checkRunCompletion` sees B non-terminal → run stays **PENDING forever** (no terminal, no error, never re-claimed). | **I-LIVE-1**: a reachable node can be permanently starved; the engine has **no stuck-run detector**. Worse than `TRANSITION_NOT_DEFINED` (which FAILs loudly). |
+| IT-EX-17 ⚠ | **Premature join.** Diamond where D has predecessors {A,B} (count = 2) and A's transition is `["D","D"]` → A alone drives D's count `2→1→0`, so **D fires before B** completes. | Duplicate-edge defeats the fan-in join (correctness, not just the count oddity of IT-EX-14). |
+| IT-EX-18 ⚠ `nf` | **Reschedule non-termination.** A scripted step that **always** returns `reschedule(now+δ)` → step loops `PENDING→PROCESSING→PENDING` forever; run never terminates. Assert the loop is observable and bounded only by the host. | No progress/livelock guard on self-rescheduling steps (DoS surface). |
 
 ---
 
@@ -220,18 +244,30 @@ Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 
 
 > These need genuinely parallel transactions. A `CyclicBarrier` forces overlap; each
 > task uses its own connection/`TransactionTemplate`. **The headline bugs live here.**
+>
+> **Barrier discipline (mandatory — or these tests false-pass).** A lost-update /
+> race test that merely spawns two threads and lets them run will *usually
+> serialize* (one tx commits before the other reads), the bug won't reproduce, and
+> the test goes **green while the defect ships**. Each `conc` scenario below names
+> its **barrier point** — the place both transactions must reach before either is
+> allowed to commit. The pattern: open both txns → each does its read-and-mutate up
+> to the barrier → `await()` → both commit. And assert the **failure** state
+> directly (e.g. "count stuck > 0, D still `WAITING_DEPENDENCY`"), not the happy
+> outcome — make the bug the *expected* result until it's fixed, then flip the
+> assertion. A `conc` row without a barrier spec is a scenario sketch, not a test.
 
 | ID | Given / When / Then | Kills |
 |---|---|---|
 | C-CL-01 | One due step, **2 workers** claim concurrently → exactly **one** non-empty claim; the other gets empty (not blocked, not duplicate). | **I-CLAIM-1** `SKIP LOCKED`. |
 | C-CL-02 | M due steps, N workers, batch limits → union of claims == M, **no overlap**, no step claimed twice; total honoured. | Claim partitioning under load. |
 | C-CL-03 | While worker A holds a claimed (PROCESSING) row in an open tx, worker B's claim **skips** it. | Lock visibility. |
-| **C-EX-01** ⚠ | **Diamond A→[B,C]→D.** Complete B and C in **two parallel transactions** → assert D's `pending_dependency_count` reaches 0 and D activates. | **I-EXEC-1 fan-in lost update** (no `@Version` on steps). *Expected to expose a hung-run defect.* |
+| **C-EX-01** ⚠ | **Diamond A→[B,C]→D.** Execute B and C in **two parallel transactions**, **barrier** = after each has loaded D's row and decremented in-memory but *before* either commits; then release both. **Precondition:** genuine parallelism — the shipped single worker drains its claimed batch *sequentially*, so the bug only manifests with overlapping txns (multi-worker). **Assert the defect:** D's `pending_dependency_count` ends **> 0** and D stays **WAITING_DEPENDENCY** (run hangs). Flip to "count==0, D activates" once `@Version`/locking is added. | **I-EXEC-1 fan-in lost update** (no `@Version` on `workflow_run_steps`, plain `findByRunIdAndNodeId` read-modify-write). |
 | C-EX-02 ⚠ | Wide fan-in: A→[B1..B10]→D, complete all 10 Bi concurrently → D activates exactly once, count ends at 0 (not >0). | Same lost-update at scale. |
-| C-PL-01 | Two `plan` calls, **same** `(key,source,subject,event)`, concurrent → exactly **one** run row; one `PLANNED`, one `DUPLICATE_IGNORED`; no orphan steps; non-idempotency DIVs would propagate. | **I-PLAN-1** race + unique-constraint backstop. |
+| **C-FIN-01** ⚠ | **Cancel races finalize → terminal overwrite.** Single-step run; worker A's `executeClaimedStep` passes the line-`88` PENDING check and is mid-`execute()`; **barrier**; operator `cancelRun` commits `CANCELED` in tx B (leaves the PROCESSING step alone, per I-SUP-3); release A → its step succeeds and `checkRunCompletion` reads its **stale in-memory** run (still PENDING, no re-read, no `@Version`) → writes **COMPLETED**, clobbering CANCELED. **Assert the defect:** final status is wrongly `COMPLETED`/`FAILED`, not `CANCELED`. | **I-EXEC-4 violated under concurrency** — the run is loaded once (line 82) and never re-read; the success/transition path doesn't re-check like the compensation path (line 177) does. *Previously untested; the catalog only had the sequential IT-EX-15.* |
+| C-PL-01 | Two `plan` calls, **same** `(key,source,subject,event)`, concurrent (barrier after both pass the pre-check, before either `saveAndFlush`) → exactly **one** run row; one `PLANNED`, one `DUPLICATE_IGNORED` returning the **winner's** runId; no orphan steps; non-idempotency DIVs propagate. **Also assert:** the loser's post-DIV `findByIdempotencyKey` re-query (after `entityManager.clear()`, inside the now-rollback-marked tx) actually returns the row and does **not** leak an exception — this is a known JPA fragility. | **I-PLAN-1** race + unique-constraint backstop + post-DIV recovery. |
 | C-SP-01 ⚠ | Two `plan` calls, **same subject**, overlapping `changed_fields`, **different** eventIds, concurrent → does the system end with **one** in-flight run or **two**? | **Supersession race** (suspected: two survive). |
 | C-LC-01 ⚠ | Two `activate` calls for the same key (different latest perceptions) concurrent → at most one ACTIVE; the loser surfaces `DataIntegrityViolationException` (partial unique index) — is it handled or leaked? | Activate race / integrity violation handling. |
-| C-SR-01 ⚠ | A scripted step that **sleeps** past the stale timeout while still running; stale recovery requeues it; a second worker executes it → **two** executions of the same node (count side effects). | **I-STALE-2 at-least-once / double-execution.** Prove it, then assert idempotency requirement. |
+| C-SR-01 ⚠ | A scripted step that **blocks on a `CountDownLatch`** (not `Thread.sleep` — keep it deterministic) while its `updated_at` is forced past `staleProcessingTimeoutMinutes` (small timeout + injected `Clock`); stale recovery requeues it; a second worker executes the requeue → **two** concurrent executions of the same node (count the side effects). Release the latch only after asserting the double-claim. | **I-STALE-2 at-least-once / double-execution.** Prove it, then assert the documented idempotency requirement. |
 | C-RC-01 | Concurrent claim+execute across **independent** runs → no cross-run interference; each finalises correctly. | Isolation between runs. |
 
 ---
@@ -246,9 +282,11 @@ Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 
 | CH-04 | Worker "crash" simulation: claim a step (PROCESSING) then **never** execute (drop it) → stale recovery later requeues/fails it. | Crash-between-claim-and-execute durability. |
 | CH-05 | DB connection drop mid-poll (Testcontainers pause/network) → poll throws, next poll resumes; no corrupted state. | Resilience to transient DB outage. |
 | CH-06 | `WorkflowHttpClient` throws transient vs permanent → `http_request`/`slack_notify` map to transient(retry) vs permanent(FAILED). | Transient classification. |
-| CH-07 | HTTP returns 500 (→transient/retry), 404 (→permanent), 301 (default→permanent), 200 (→SUCCESS); `expectedStatusCodes:[500]` makes 500 a SUCCESS. | Status routing incl. whitelisting 5xx. |
+| CH-07 | HTTP returns 500 (→transient/retry), 404 (→permanent), 301 (default→permanent), 200 (→SUCCESS); `expectedStatusCodes:[500]` makes 500 a SUCCESS (success check precedes the 5xx-transient check). | Status routing incl. whitelisting 5xx. |
+| CH-07b ⚠ | **Fixed-set vs range divergence.** A `2xx` status **outside** `http_request`'s fixed default set (e.g. **209**, **250**) → `http_request` returns **permanent FAILED** (default set is the enumerated `{200–208, 226}`, not a range); the **same** status to `slack_notify` → **SUCCESS** (Slack uses `200 ≤ s < 300`). | Surprising per-step success semantics; the two HTTP-shaped steps disagree on what "2xx success" means. |
 | CH-08 | Malformed JSONB injected directly into a `config_snapshot` column (host bypass) → execution degrades predictably (resolve→null), not a crash loop. | Defensive JSONB handling. |
 | CH-09 | Idempotency-constraint violation **not** matching the message substring → `handlePotentialDuplicate` rethrows (not silently swallowed). | DIV discrimination. |
+| CH-10 ⚠ | A `RunContextContributor` that **throws** in `contribute(...)` → like CH-02, `buildRunContext` runs **outside** the executor try/catch (before the `execute()` call), so it escapes → execution tx rolls back (step stays PROCESSING) → worker compensation marks step+run FAILED `WORKER_UNHANDLED_EXCEPTION`. | Same outside-try/catch hazard as CH-02, via the contributor SPI rather than the evaluator. |
 
 ---
 
@@ -286,7 +324,7 @@ Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 
 | NF-03 | **Deep-graph recursion** (U-GV-12) → cycle DFS stack limit. | Crash on adversarial graph. |
 | NF-04 | **Secret hygiene:** seed datasource creds / a token-bearing header; scan logs across plan/execute/HTTP paths → no secret leakage. | AGENTS.md no-secret-logging rule. |
 | NF-05 | **Claim throughput:** N due steps, measure claims/poll honour `claimBatchSize`/`maxStepsPerPoll`/cycle math. | Guardrail arithmetic (`resolveEffectiveGuardrails`). |
-| NF-06 | **Config binding:** assert `workflow.worker.batch-size` is **ignored** (no field) — i.e. setting it does **not** change `claimBatchSize`. | Dead-config trap (regression guard). |
+| NF-06 | **Config binding (corrected):** assert `workflow.worker.claim-batch-size` **does** bind to `claimBatchSize` (the shipped `application.properties` now uses the correct key — the old `batch-size` dead-config is fixed). Optionally also assert the legacy `workflow.worker.batch-size` binds to nothing. | Binding regression guard (the original "batch-size is dead config" finding no longer applies). |
 | NF-07 | **RestClient timeouts:** `connect/read-timeout-ms<=0` → `max(1,ms)`=1ms (fast-fail); positive values honoured. | Timeout config. |
 
 ---
@@ -296,12 +334,16 @@ Traceability: invariants referenced (e.g. **I-EXEC-1**) are defined in Document 
 | Wave | Scenarios | Rationale |
 |---|---|---|
 | **Wave 1 (P0 foundation)** | §0 infra, IT-PM-01..05, IT-PL-01/03/05/06, IT-EX-01/02/04, IT-RT-01..03, IT-SR-01/02 | Stand up Testcontainers + happy/sad paths of plan→execute→retry→recover. |
-| **Wave 2 (P0 concurrency)** | C-CL-01/02, **C-EX-01/02**, C-PL-01, C-SR-01 | The lost-update, claim-race, dedupe-race, double-exec — the bugs that matter. |
-| **Wave 3 (P1)** | Branch (U-BR-*), Validator (U-GV-*), Supersession (IT-SP-*, C-SP-01), Lifecycle (IT-LC-*, C-LC-01) | Config-surface and lifecycle correctness. |
+| **Wave 2 (P0 concurrency)** | C-CL-01/02, **C-EX-01/02**, **C-FIN-01**, C-PL-01, C-SR-01 | The lost-update, terminal-overwrite, claim-race, dedupe-race, double-exec — the bugs that matter. Honour the **barrier discipline** (§8 intro). |
+| **Wave 3 (P1)** | Branch (U-BR-*), Validator (U-GV-*), Supersession (IT-SP-*, C-SP-01), Lifecycle (IT-LC-*, C-LC-01), liveness (IT-EX-16/17) | Config-surface, lifecycle, and run-liveness correctness. |
 | **Wave 4 (P2/P3)** | JSONata units, HTTP adapter `it`, queries, e2e, property/fuzz, non-functional | Breadth, robustness, hygiene. |
 
 **Suspected defects to confirm first (highest information value):** `C-EX-01/02`
-(fan-in lost update → hung runs), `C-SR-01` (double-execution), `C-SP-01`
-(supersession race), `C-LC-01` (activate integrity violation), `IT-TR-02`/`U-GV-13`
-(valid-but-doomed graph), `IT-PL-08` (silent no-delay), `U-IK-02`/`IT-SP-06`
-(subjectId case asymmetry). Each is a one-paragraph bug report if it fails.
+(fan-in lost update → hung runs), **`C-FIN-01`** (cancel-races-finalize → terminal
+overwrite), `C-SR-01` (double-execution), `C-SP-01` (supersession race), `C-LC-01`
+(activate integrity violation), **`IT-EX-16`** (silent hung run / no stuck-run
+detector), `IT-TR-02`/`U-GV-13` (valid-but-doomed graph), `IT-PL-08` (silent
+no-delay), `U-IK-02`/`IT-SP-06` (subjectId case asymmetry). Each is a one-paragraph
+bug report if it fails. The four marked `C-*`/`IT-EX-16` share one root cause worth
+fixing together: **no optimistic lock (`@Version`) on `workflow_runs` /
+`workflow_run_steps`** plus read-modify-write on stale entities.

@@ -61,9 +61,10 @@ successors / finalise run).
 - **I-EXEC-1 (fan-in join):** a node with N predecessors becomes runnable exactly once, after the Nth predecessor fires into it.
 - **I-EXEC-2:** result code with no matching transition ⇒ run FAILED (`TRANSITION_NOT_DEFINED`).
 - **I-EXEC-3:** terminal transition ⇒ run COMPLETED and all remaining steps SKIPPED.
-- **I-EXEC-4:** a run reaches a terminal status **exactly once**; terminal status is never overwritten (guards check `status==PENDING`).
+- **I-EXEC-4:** a run reaches a terminal status **exactly once**; terminal status is never overwritten (guards check `status==PENDING`). **⚠ This invariant is only enforced for the in-memory run entity loaded once at executor entry; it is NOT safe under concurrency** — see the terminal-overwrite defect below (C-FIN-01).
 - **I-EXEC-5:** retry only when `transientFailure && retryOnTransient && retryCount < maxAttempts-1`; backoff is bounded.
 - **I-EXEC-6:** `resolved_config` is persisted for audit before execution.
+- **I-LIVE-1 (liveness — NOT currently guaranteed):** every run eventually reaches a terminal status. The engine has **no stuck-run detector**: a reachable node whose runtime path never traverses the edge satisfying its dependency count is starved forever, leaving the run PENDING with no error (see IT-EX-16).
 
 **⚠ suspected defect — fan-in lost update (the headline).** `activateNextNodes`
 does read-modify-write on `pending_dependency_count` with **no `@Version` on
@@ -77,12 +78,26 @@ construct a diamond `A→{B,C}→D`, run B and C concurrently, assert D activate
 being claimed in one worker thread, or batch ordering — mask it in practice? Prove
 it under genuinely parallel workers.)
 
-**Other failure modes:** template resolution throwing **outside** the try/catch
-(rolls back, step stays PROCESSING, compensation path). `RUN_NOT_FOUND` fails the
-step but not a (non-existent) run. Cancel/supersede arriving while a step is
-PROCESSING (step completes; successors were SKIPPED and the WAITING-only guard
-prevents re-activation — **verify**). `reschedule` loops (self-delay) merging
-`step_state`. `pending_dependency_count` going negative on duplicate successor ids.
+**⚠ suspected defect — terminal overwrite (C-FIN-01).** `executeClaimedStep` loads
+the run **once** at entry, checks `status==PENDING`, then never re-reads it.
+`checkRunCompletion` / `applyTerminalTransition` guard on that **stale in-memory**
+entity, and `workflow_runs` has **no `@Version`**. If a cancel/supersede commits
+*after* the entry check, the finalizing step writes `COMPLETED`/`FAILED` over
+`CANCELED` (unguarded `UPDATE`). The success/transition path is asymmetric with the
+compensation path (`markClaimedStepFailedAfterWorkerException`), which **does**
+re-read the run before writing. This is a real I-EXEC-4 violation under concurrency;
+the catalog previously tested only the safe sequential ordering (IT-EX-15).
+
+**Other failure modes:** template resolution **and `RunContextContributor`**
+throwing **outside** the try/catch (rolls back, step stays PROCESSING, compensation
+path — CH-02 / CH-10). `RUN_NOT_FOUND` fails the step but not a (non-existent) run.
+Cancel/supersede arriving while a step is PROCESSING — the *sequential* case is safe
+(re-load + SKIP), but the *concurrent* case is the C-FIN-01 defect above.
+`reschedule` loops (self-delay) merging `step_state` — and an *always-reschedule*
+step never terminates (IT-EX-18). `pending_dependency_count` going negative on
+duplicate successor ids (IT-EX-14); a duplicate edge to a multi-predecessor join
+fires it **early** (IT-EX-17). A branch emitting a code wired to an empty/other
+path starves a downstream join → silent hang (IT-EX-16).
 
 ### 2.3 Planning & idempotency — `WorkflowExecutionManager` (P0)
 

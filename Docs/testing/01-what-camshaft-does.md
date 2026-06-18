@@ -6,7 +6,8 @@
 > diverges from the docs, it is called out with **⚠**. Document 2 ranks the risk;
 > Document 3 turns it into test scenarios.
 
-Version analysed: `0.1.0-SNAPSHOT` (Spring Boot 4.0.3 / Java 21), commit `d53b928`.
+Version analysed: `0.1.0-SNAPSHOT` (Spring Boot 4.0.3 / Java 21), first written at
+commit `d53b928`, re-audited against current `HEAD` (corrections flagged with ✎).
 
 ---
 
@@ -188,8 +189,10 @@ Two atomic statements:
 `pollIntervalMs=2000`, `claimBatchSize=50`, `maxStepsPerPoll=200`,
 `staleProcessingEnabled=true`, `staleProcessingTimeoutMinutes=15`,
 `staleProcessingRequeueLimit=1`, `staleProcessingBatchSize=50`.
-⚠ `application.properties` sets `workflow.worker.batch-size=50`, which binds to **no
-field** (the field is `claimBatchSize`) — **dead config**.
+✎ **Corrected (was dead config at `d53b928`).** `application.properties` now ships
+`workflow.worker.claim-batch-size=50`, which **binds correctly** to `claimBatchSize`.
+The earlier `workflow.worker.batch-size` key bound to no field; that has been fixed.
+(NF-06 in Doc 3 is inverted accordingly.)
 
 ### 8.3 The executor (`WorkflowStepExecutionService.executeClaimedStep`, `@Transactional`)
 For a claimed step:
@@ -226,9 +229,14 @@ an allegedly domain-agnostic kernel.
   - **Mixed text** → interpolates each `{{ … }}` with `String.valueOf(value)` (null→`""`), returns a String.
   - **No `{{ }}`** → returned unchanged.
 - `evaluatePredicate(expr, scope)` — blank→null; else evaluate.
-- **⚠ Any evaluation exception → logged and degraded to `null`** ("known issue #10",
-  whose referenced `Docs/engineering-reference/known-issues.md` **does not exist** in
-  this repo). Invalid/typo'd expressions therefore **fail silently**, not loudly.
+- **⚠ Degrades to `null` — but two distinct paths.** A *thrown* evaluation
+  exception (e.g. invalid JSONata syntax) is **caught and logged** (`log.warn`),
+  then returns `null` ("known issue #10", whose referenced
+  `Docs/engineering-reference/known-issues.md` **does not exist** in this repo). A
+  *valid* expression referencing an **unknown/missing path** returns `null`
+  straight from the library — **no exception, no log line**. So a typo'd path fails
+  *silently and without a warning*; only malformed syntax leaves a log trail. (Doc 3
+  U-JE-04a/04b split these; do not assert a warning on the unknown-path case.)
 - Scope keys (`ExpressionScope`): `event.payload`, `subjectId`, `person`, `now`,
   `steps.<nodeId>.outputs.<key>`. Built immutably (`Map.copyOf`).
 
