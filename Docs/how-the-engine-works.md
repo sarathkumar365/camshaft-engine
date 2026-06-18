@@ -47,10 +47,10 @@ workflow never disturbs runs already in flight — each run carries its own
 | `WorkflowExecutionDueWorker` | The heartbeat. A `@Scheduled` poller that recovers stale steps, then claims and executes due steps in batches. |
 | `WorkflowRunStepClaimRepository` (`Jdbc…` impl) | The concurrency-safe queue: `SELECT … FOR UPDATE OF steps SKIP LOCKED` to claim due steps and to recover stale ones. |
 | `WorkflowStepExecutionService` | Runs one claimed step: builds context, resolves templates, calls the step, then applies the transition / retry / failure. |
-| `WorkflowStepRegistry` + `WorkflowStepType` | The plugin system. Each step kind is a `WorkflowStepType` bean keyed by `id()`. The registry tolerates an **empty** list — the engine ships no steps of its own. |
+| `WorkflowStepRegistry` + `WorkflowStepType` | The plugin system. Each step kind is a `WorkflowStepType` bean keyed by `id()`. The registry *tolerates* an empty list, but the engine bundles five example steps as `@Component` beans, so a host that component-scans the engine package registers all five (see §9). |
 | `ExpressionScope` + `JsonataExpressionEvaluator` | Templating: expose run data as a JSONata-evaluable bag and resolve `{{ … }}` in step config. |
 | `RunContext` + `RunContextContributor` | The data a step sees. Native fields plus host-contributed named slots. |
-| `RunSupersedePolicy` / `WorkflowRunControlService` | Run-collision handling (a newer run supersedes an older one for the same subject) and operator cancel. |
+| `RunSupersedePolicy` / `WorkflowRunControlService` | Run-collision handling (a newer run supersedes an in-flight one for the same subject **when their change-sets overlap**) and operator cancel. |
 | `WorkflowRunQueryService` | Read-only run/step inspection. |
 
 > HTTP controllers are **not** part of the engine. A host exposes `plan(...)` and
@@ -125,7 +125,7 @@ flowchart TB
     I --> J["Next tick: execute check_priority<br/>branch → HIGH or NORMAL"]
     J -- NORMAL --> K["terminal → run COMPLETED"]
     J -- HIGH --> L["execute notify (http_request)"]
-    L --> M["http 2xx → terminal COMPLETED<br/>http failure → step+run FAILED"]
+    L --> M["http expected status → terminal COMPLETED<br/>5xx/transport → retry (≤3 attempts)<br/>other status or retries exhausted → step+run FAILED"]
 ```
 
 The rest of this document expands each box.
@@ -151,8 +151,9 @@ new WorkflowPlanRequest(
 
 1. **Build the idempotency key** (see §"Idempotency" below) and check for an
    existing run. If one exists → `DUPLICATE_IGNORED` with the existing run id.
-2. **Resolve the workflow.** Normalize the key, load the single `ACTIVE`
-   version. None active → `BLOCKED` / `WORKFLOW_NOT_FOUND`.
+2. **Resolve the workflow.** Normalize the key, load the `ACTIVE` version (the
+   latest by id, though the partial unique index guarantees at most one). None
+   active → `BLOCKED` / `WORKFLOW_NOT_FOUND`.
 3. **Validate the graph** again (it was validated at save time, but the snapshot
    is what will execute). Invalid → `FAILED` / `GRAPH_INVALID`.
 4. **Supersede** any in-flight run for the same `(workflowKey, subjectId)` whose
@@ -183,10 +184,13 @@ and due in five minutes; `check_priority` and `notify` are `WAITING_DEPENDENCY`.
 ## 2. The worker claim loop — how steps actually run
 
 `WorkflowExecutionDueWorker` is gated behind `workflow.worker.enabled=true`
-(off unless set). On each `@Scheduled` tick (default every 2s) it:
+(off unless set). On each `@Scheduled` tick (every **5s** as shipped — the
+bundled `application.properties` sets `workflow.worker.poll-interval-ms=5000`;
+the annotation's `:2000` is only a fallback when the property is unset) it:
 
-1. Runs **stale-processing recovery** (see §6.3).
-2. Loops claiming batches of due steps until its per-poll budget is spent.
+1. Runs **stale-processing recovery** (see §5, "Worker crash → stale recovery").
+2. Loops claiming batches of due steps until a claim returns empty (the usual
+   steady-state exit) or the per-poll budget / max-cycle bound is spent.
 
 The claim itself is the heart of concurrency safety:
 
@@ -237,15 +241,17 @@ Five minutes after planning, `wait` becomes due and a worker claims it.
 
 `buildRunContext(run)` assembles:
 
-- `metadata` — run id, workflow key, version, start time.
+- `metadata` — run id, workflow key, version, start time (plus a legacy
+  `webhookEventId`).
 - `triggerPayload` — the frozen payload the run was planned with.
 - `subjectId` — the run's subject.
 - **Two host-fillable slots, `person` and `now`** — each filled by a
   `RunContextContributor` bean registered under that key, invoked *once per step*
   so derived data reflects the latest state at step time, not plan time. The
   engine ships no contributors, so on a bare engine both are empty maps.
-- `stepOutputs` — the `outputs` map of every already-`COMPLETED` step, keyed by
-  node id.
+- `stepOutputs` — the `outputs` map of every already-`COMPLETED` step that
+  produced outputs, keyed by node id (a step that completes with null outputs is
+  omitted).
 
 So a bare engine's run context exposes five top-level scope keys: `event`,
 `subjectId`, `steps` (engine-native) plus `person` and `now` (the two
@@ -298,8 +304,9 @@ The step receives a `StepExecutionContext` (run id, step id, node id,
 
 `reschedule` is how a polling/wait step is built without blocking a worker
 thread: it parks itself back in the queue with a little persisted state and gets
-re-executed when due. If `execute()` *throws* instead of returning, the engine
-catches it and fails the step and run with `EXECUTION_EXCEPTION`.
+re-executed when due. If `execute()` throws a `RuntimeException` instead of
+returning, the engine catches it and fails the step and run with
+`EXECUTION_EXCEPTION`.
 
 For `wait` (a `delay` step), execution is trivial — the delay already happened
 via `due_at`, so it just returns `success("DONE")`.
@@ -312,9 +319,9 @@ After a successful step, `applyTransition(step, run, resultCode)` looks up
 `transitions[resultCode]` on the node in the **snapshot** and finds one of:
 
 **A list of node ids** → fan-out / single-next. Each target's
-`pending_dependency_count` is decremented; when it hits zero a
-`WAITING_DEPENDENCY` target flips to `PENDING` and gets a `due_at` (immediately,
-or after its own `delayMinutes`). This is how join/merge points work: a node
+`pending_dependency_count` is decremented; when it reaches zero (the guard is
+`≤ 0`) a `WAITING_DEPENDENCY` target flips to `PENDING` and gets a `due_at`
+(immediately, or after its own `delayMinutes`). This is how join/merge points work: a node
 with two predecessors waits for *both* before it becomes due.
 
 **A terminal marker** `{ "terminal": "<reason>" }` → the run finalizes: any
@@ -326,8 +333,12 @@ FAILED`). A run only reaches `FAILED` status via a failed or retry-exhausted
 step, never via a terminal transition.
 
 **No entry for this result code** → the step and run fail with
-`TRANSITION_NOT_DEFINED`. Every result code a step can emit must have a home in
-the graph (the validator enforces this for steps with *declared* codes).
+`TRANSITION_NOT_DEFINED`. So a result code emitted at runtime must have a
+transition entry — but note the validator does **not** guarantee that: it
+rejects transitions keyed on *undeclared* codes, yet it does **not** require
+every declared code to have a transition. A declared code left without a
+transition passes validation and only fails if the step actually emits it at
+runtime.
 
 Tracing the example:
 
@@ -337,12 +348,12 @@ Tracing the example:
   With payload `{priority: "high"}` the match is `true`, mapped to result code
   `HIGH` → `["notify"]`. (Had it been `NORMAL`, the transition is a terminal and
   the run completes here.)
-- `notify` (`http_request`) POSTs to the URL. On a 2xx it returns
-  `success("SUCCESS")`, and the `SUCCESS` terminal marker completes the run. On a
-  5xx it returns a *transient* failure (retryable with backoff); on other non-2xx
-  it returns a permanent failure — and a failed step result fails the step and
-  the run **directly**, without consulting a transition (which is why the node
-  needs no `FAILED` transition).
+- `notify` (`http_request`) POSTs to the URL. On a status in its expected set
+  (default `200–208, 226`) it returns `success("SUCCESS")`, and the `SUCCESS`
+  terminal marker completes the run. On a 5xx it returns a *transient* failure
+  (retryable with backoff); on any other status it returns a permanent failure —
+  and a failed step result fails the step and the run **directly**, without
+  consulting a transition (which is why the node needs no `FAILED` transition).
 
 When a fan-out completes, `checkRunCompletion` finalizes the run once **all**
 steps are terminal (`COMPLETED` if none failed, else `FAILED`).
@@ -355,10 +366,13 @@ steps are terminal (`COMPLETED` if none failed, else `FAILED`).
 `transientFailure(...)` and the effective `RetryPolicy` allows it, the step is
 requeued `PENDING` with `due_at = now + backoff`, where
 `backoff = initialBackoffMs × multiplier^retryCount`, capped at `maxBackoffMs`.
-The policy is the step type's `defaultRetryPolicy()` (default `NO_RETRY`),
-overridable per node via a `retryPolicy` block in the node config. The retry gate
-is `retryCount < maxAttempts − 1`, so `maxAttempts` caps *total attempts*: a
-policy with `maxAttempts = 3` allows **2 retries** (3 attempts in all).
+The policy is the step type's `defaultRetryPolicy()` — `NO_RETRY` at the
+interface level, but a step type may override it (e.g. `http_request` and
+`slack_notify` return a 3-attempt policy with `retryOnTransient = true`, which is
+what makes the example's 5xx path retry). A node may further override it via a
+`retryPolicy` block in its config. The retry gate is `retryCount < maxAttempts −
+1`, so `maxAttempts` caps *total attempts*: a policy with `maxAttempts = 3`
+allows **2 retries** (3 attempts in all).
 
 **Permanent failure / retries exhausted → the run fails.** The step goes
 `FAILED` and, if the run is still `PENDING`, the run goes `FAILED` with the
@@ -368,9 +382,10 @@ step's reason code.
 claimed. If the worker dies mid-step, that row would be stuck `PROCESSING`
 forever. Each poll first runs recovery: any `PROCESSING` step whose `updated_at`
 is older than `staleProcessingTimeoutMinutes` (and whose run is still `PENDING`)
-is either requeued to `PENDING` (if under `staleProcessingRequeueLimit`) or
-marked `FAILED`. A `stale_recovery_count` bounds how many times a single step
-can be resurrected, so a poison step can't loop forever.
+is either requeued to `PENDING` (while `stale_recovery_count <
+staleProcessingRequeueLimit`, incrementing the count) or marked `FAILED`. With
+the default limit of `1`, a stale step is requeued exactly once before it
+`FAILED`s — so a poison step can't loop forever.
 
 ---
 
@@ -385,7 +400,8 @@ engine bar the `TriggerValidator` SPI), `status`
 
 **`workflow_runs`** — one row per execution. Carries the frozen
 `workflow_graph_snapshot` and `trigger_payload`, the correlation scalars
-(`source`, `event_id`, `subject_id`), the unique `idempotency_key`, and `status`
+(`source`, `event_id`, `subject_id`, plus the optional legacy
+`webhook_event_id`/`domain_event_id`), the unique `idempotency_key`, and `status`
 (`PENDING`/`BLOCKED`/`DUPLICATE_IGNORED`/`CANCELED`/`COMPLETED`/`FAILED`).
 
 **`workflow_run_steps`** — one row per node per run; the live state machine.
@@ -412,12 +428,16 @@ every node is **reachable** from the entry node, and the graph is **acyclic**
 
 ### Idempotency — the exact key
 ```
-WEM1| + sha256Hex(  normalize(workflowKey)
-                  | upper(source)
-                  | upper(subjectId)
-                  | ("EVENT|" + eventId  OR  "FALLBACK|NO_EVENT") )
+WEM1| + sha256Hex(  trim(workflowKey)
+                  | upper(trim(source))
+                  | upper(trim(subjectId))
+                  | ("EVENT|" + trim(eventId)  OR  "FALLBACK|NO_EVENT") )
 ```
-A unique constraint on `workflow_runs.idempotency_key` is the hard guarantee:
+Each of workflowKey/source/subjectId is the empty string when null/blank;
+`eventId` instead swaps the whole leg to the `FALLBACK|NO_EVENT` literal (as
+shown above). `trim` strips surrounding whitespace and `upper` uppercases via
+`Locale.ROOT`. A unique constraint on `workflow_runs.idempotency_key` is the hard
+guarantee:
 even under a race, the second insert violates the constraint and is converted to
 `DUPLICATE_IGNORED` (the same outcome as the pre-insert lookup). So delivering
 the same event twice produces one run, not two.
@@ -475,9 +495,12 @@ it's what lets the same engine drive any domain:
   the host's job. The workflow's `trigger` JSON is opaque to the engine; the only
   hook is the `TriggerValidator` SPI (validate the trigger's shape at save time;
   ships as a no-op that accepts anything).
-- **Steps** — the engine ships example steps (`delay`, `set_variable`,
-  `branch_on_field`, `http_request`, `slack_notify`) but the registry starts
-  empty. Real work arrives as host `WorkflowStepType` beans.
+- **Steps** — the engine bundles five example steps (`delay`, `set_variable`,
+  `branch_on_field`, `http_request`, `slack_notify`) as `@Component` beans. The
+  registry *tolerates* an empty list, but it is **not** empty by default: a host
+  that component-scans `dev.sarathkumarks.camshaft` registers all five. Exclude
+  (or don't scan) the `steps` package to start empty; real work is added as host
+  `WorkflowStepType` beans.
 - **Context data** — domain data enters through `RunContextContributor` beans;
   the engine contributes none.
 - **Transport** — outbound HTTP goes through the `WorkflowHttpClient` port so the
