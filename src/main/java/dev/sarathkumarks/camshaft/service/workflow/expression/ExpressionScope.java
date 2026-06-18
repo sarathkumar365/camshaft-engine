@@ -8,19 +8,18 @@ import java.util.Map;
 /**
  * The bag of variables that JSONata expressions evaluate against. Pure mapper:
  * each top-level key is plucked from a pre-resolved field on {@link RunContext}.
- * Data resolution (DB reads, FUB calls, time computation, etc.) belongs in
- * {@code WorkflowStepExecutionService.buildRunContext}, not here.
+ * Any data resolution (DB reads, external calls, time computation, etc.) belongs
+ * in the host's {@code RunContextContributor} beans, not here.
  *
  * <p>Top-level keys exposed to workflow authors:
  * <ul>
- *   <li>{@code event.payload} — the webhook payload that started the run</li>
+ *   <li>{@code event.payload} — the opaque payload the run was planned with</li>
  *   <li>{@code subjectId} — string ID of the subject the run operates on</li>
- *   <li>{@code person} — locally-snapshotted person details (Map of
- *       {@code persons.person_details} plus {@code kind}); empty map if no snapshot
- *       exists. Always present in scope for consistency, even when empty.</li>
- *   <li>{@code now} — time-of-day flags pre-resolved by
- *       {@code BusinessHoursService}: {@code now.isDaytime} (bool) and
- *       {@code now.hourLocal} (int 0-23). Always present.</li>
+ *   <li>{@code person} — opaque block filled by a host RunContextContributor
+ *       keyed {@code person}; empty map when none is registered. Always present
+ *       in scope for consistency, even when empty.</li>
+ *   <li>{@code now} — opaque block filled by a host RunContextContributor keyed
+ *       {@code now}; empty map when none is registered. Always present.</li>
  *   <li>{@code steps.<nodeId>.outputs.<key>} — outputs from prior steps</li>
  * </ul>
  */

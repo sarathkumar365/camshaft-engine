@@ -14,19 +14,17 @@ import java.util.Map;
  * keys; data resolution lives in {@code buildRunContext}, not in the scope.
  *
  * @param metadata        run-identifying metadata
- * @param triggerPayload  the webhook payload that started the run
+ * @param triggerPayload  the opaque payload the run was planned with
  * @param subjectId       the subject ID this run operates on (may be null
  *                        for triggers not scoped to a subject)
- * @param person          the locally-snapshotted person details (Map view of
- *                        {@code persons.person_details} plus {@code kind}); empty
- *                        map when no snapshot exists or {@code subjectId} is
- *                        null. See
- *                        {@link dev.sarathkumarks.camshaft.service.person.PersonSnapshotResolver}
- * @param now             time-of-day flags resolved at step execution from
- *                        {@code BusinessHoursService}; carries
- *                        {@code isDaytime} (boolean) and {@code hourLocal}
- *                        (int 0-23). Workflows reach these via
- *                        {@code {{ now.isDaytime }}} / {@code {{ now.hourLocal }}}.
+ * @param person          opaque block filled by a host
+ *                        {@link dev.sarathkumarks.camshaft.service.workflow.spi.RunContextContributor}
+ *                        registered under the key {@code person}; empty map when
+ *                        none is registered (the slot name is a carryover slated
+ *                        for generalization)
+ * @param now             opaque block filled by a host {@code RunContextContributor}
+ *                        registered under the key {@code now}; empty map when
+ *                        none is registered
  * @param stepOutputs     outputs produced by previously-completed steps in
  *                        this run, keyed by node id
  */
