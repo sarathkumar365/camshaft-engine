@@ -1,0 +1,28 @@
+---
+import { guarantees } from '../data/content';
+---
+
+<section id="guar" class="shell" style="padding-top:0">
+  <div class="s-head rv">
+    <span class="ix">§02</span>
+    <div>
+      <h2>Tolerances it holds</h2>
+      <p class="sub">
+        Three tables, zero foreign keys to your data. Durability, idempotency and per-subject
+        supersession are machined in — not bolted on after.
+      </p>
+    </div>
+  </div>
+  <div class="guar">
+    {
+      guarantees.map((g) => (
+        <div class="gcell rv">
+          <span class="no">{g.no}</span>
+          <span class="gx">{g.eyebrow}</span>
+          <h3>{g.h3}</h3>
+          <p set:html={g.p} />
+        </div>
+      ))
+    }
+  </div>
+</section>

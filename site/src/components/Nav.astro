@@ -1,0 +1,17 @@
+---
+import { site } from '../config';
+---
+
+<header class="nav">
+  <div class="nav-in">
+    <div class="brand">
+      <span class="nm">{site.brand}</span><span class="v">{site.version}</span>
+    </div>
+    <div class="nav-r">
+      <a class="lnk" href="#firing">Firing order</a>
+      <a class="lnk" href="#guar">Guarantees</a>
+      <a class="lnk" href="#run">The run</a>
+      <a class="src" href={site.links.github}>SOURCE</a>
+    </div>
+  </div>
+</header>

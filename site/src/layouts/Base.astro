@@ -1,0 +1,63 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+
+const {
+  title = 'Camshaft Engine — Instrument',
+  description =
+    'Camshaft Engine — a domain-agnostic, Postgres-backed workflow execution engine for Spring Boot. A DAG of steps: planned, claimed, executed, transitioned, recovered. Durable by design.',
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#070809" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Archivo+Expanded:wght@600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <!-- Reveal animation hides .rv until JS runs; without JS, show everything. -->
+    <noscript>
+      <style>
+        .rv {
+          opacity: 1;
+          transform: none;
+        }
+      </style>
+    </noscript>
+  </head>
+  <body>
+    <slot />
+
+    <script>
+      // Scroll-reveal: fade-up .rv elements as they enter, with a small stagger.
+      const io = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((e) => {
+            if (e.isIntersecting) {
+              e.target.classList.add('in');
+              io.unobserve(e.target);
+            }
+          });
+        },
+        { threshold: 0.12 },
+      );
+      document.querySelectorAll<HTMLElement>('.rv').forEach((el, i) => {
+        el.style.transitionDelay = Math.min(i % 4, 3) * 60 + 'ms';
+        io.observe(el);
+      });
+    </script>
+  </body>
+</html>

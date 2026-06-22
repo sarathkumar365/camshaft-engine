@@ -1,0 +1,34 @@
+---
+import { site } from '../config';
+import Instrument from './Instrument.astro';
+---
+
+<div class="shell hero">
+  <div class="meta">
+    <span class="kick">Workflow execution engine</span>
+    <span class="tick-row">Java 21 · Spring Boot 4 · PostgreSQL · Apache-2.0</span>
+  </div>
+  <h1>Timed to<br />the <em>millisecond.</em><br /><span class="o">Durable</span> by design.</h1>
+  <div class="lede">
+    <p class="big">
+      A domain-agnostic engine that turns a <b>directed graph of steps</b> into a recorded,
+      resumable run. Hand it a trigger — it plans, claims, executes, transitions, recovers.
+    </p>
+    <div class="col">
+      <b>// the instrument reads a live run</b><br />The database is the queue. There is no broker,
+      and no in-memory timer to lose on restart. Every step is a row; every transition is recorded.
+      Work advances only when <span style="color:var(--signal)">due_at</span> says so.
+    </div>
+  </div>
+  <div class="acts">
+    <a class="k" href="#start"
+      >READ THE SOURCE
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+        ><path d="M5 12h14M13 6l6 6-6 6"></path></svg
+      >
+    </a>
+    <a class="g" href="#firing">TRACE A RUN</a>
+  </div>
+
+  <Instrument />
+</div>
