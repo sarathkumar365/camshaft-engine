@@ -8,9 +8,10 @@
   --line-2:#272c2e;
   --signal:#c8ff2e;       /* the only accent */
   --signal-dim:#7e9a2a;
-  --exp:'Archivo Expanded',sans-serif;
-  --sans:'Archivo',sans-serif;
-  --mono:'JetBrains Mono',monospace;
+  /* One self-hosted variable family covers normal + expanded via font-stretch. */
+  --exp:'Archivo Variable',sans-serif;
+  --sans:'Archivo Variable',sans-serif;
+  --mono:'JetBrains Mono Variable',monospace;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
@@ -20,6 +21,8 @@ a{color:inherit;text-decoration:none}
 a:focus-visible,.acts a:focus-visible{outline:2px solid var(--signal);outline-offset:3px}
 .s-head .sub,.frow .ds,.gcell p,.hero .lede .big{text-wrap:pretty}
 .mono{font-family:var(--mono)}
+/* Display type = Archivo at expanded width (the old "Archivo Expanded"). */
+.brand .nm,.hero h1,.s-head h2,.frow .nm,.gcell h3,.cta h2{font-stretch:125%}
 
 /* faint full-page measurement grid + edge rulers */
 body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;

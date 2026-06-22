@@ -1,4 +1,9 @@
 ---
+// Self-hosted fonts (no third-party CDN). Archivo Variable carries both the
+// weight (100–900) and width (62–125%) axes, so font-stretch:125% on display
+// elements yields "Archivo Expanded" — see global.css.
+import '@fontsource-variable/archivo/standard.css';
+import '@fontsource-variable/jetbrains-mono/wght.css';
 import '../styles/global.css';
 
 interface Props {
@@ -22,12 +27,6 @@ const {
     <meta name="description" content={description} />
     <meta name="theme-color" content="#070809" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Archivo+Expanded:wght@600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap"
-      rel="stylesheet"
-    />
     <!-- Reveal animation hides .rv until JS runs; without JS, show everything. -->
     <noscript>
       <style>
