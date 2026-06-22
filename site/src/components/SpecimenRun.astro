@@ -1,0 +1,63 @@
+---
+import { spis } from '../data/content';
+
+// The highlighted JSON is held as a raw string so Astro's JSX parser doesn't
+// try to read the `{ }` as expressions; rendered verbatim via set:html.
+const codeHtml = `<span class="c">// wait → branch → notify → terminal</span>
+{
+  <span class="k">"entryNode"</span>: <span class="s">"wait"</span>,
+  <span class="k">"nodes"</span>: [
+    { <span class="k">"id"</span>:<span class="s">"wait"</span>, <span class="k">"type"</span>:<span class="s">"delay"</span>,
+      <span class="k">"config"</span>:{ <span class="k">"delayMinutes"</span>: 5 },
+      <span class="k">"transitions"</span>:{ <span class="k">"DONE"</span>:[<span class="s">"check"</span>] } },
+
+    { <span class="k">"id"</span>:<span class="s">"check"</span>, <span class="k">"type"</span>:<span class="s">"branch_on_field"</span>,
+      <span class="k">"config"</span>:{ <span class="k">"field"</span>:<span class="s">"event.priority"</span>,
+                <span class="k">"op"</span>:<span class="s">"equalsAny"</span>, <span class="k">"values"</span>:[<span class="s">"high"</span>] },
+      <span class="k">"transitions"</span>:{
+        <span class="k">"HIGH"</span>:[<span class="s">"notify"</span>],
+        <span class="k">"NORMAL"</span>:{ <span class="k">"terminal"</span>:<span class="s">"COMPLETED"</span> } } },
+
+    { <span class="k">"id"</span>:<span class="s">"notify"</span>, <span class="k">"type"</span>:<span class="s">"http_request"</span>,
+      <span class="k">"config"</span>:{ <span class="k">"method"</span>:<span class="s">"POST"</span>,
+                <span class="k">"url"</span>:<span class="s">"https://hooks.example/alert"</span> },
+      <span class="k">"transitions"</span>:{ <span class="k">"SUCCESS"</span>:{ <span class="k">"terminal"</span>:<span class="s">"COMPLETED"</span> } } }
+  ]
+}`;
+---
+
+<section id="run" class="shell" style="padding-top:0">
+  <div class="s-head rv">
+    <span class="ix">§03</span>
+    <div>
+      <h2>Specimen run</h2>
+      <p class="sub">
+        A workflow is a DAG of typed steps in JSON. The engine ships no domain knowledge — you
+        register it behind five extension points, as Spring beans, never as edits to the core.
+      </p>
+    </div>
+  </div>
+  <div class="runwrap rv">
+    <div class="L">
+      <div class="cap"><span>PRIORITY_ALERT.json</span><span>schemaVersion 1</span></div>
+      <pre class="code" set:html={codeHtml}></pre>
+    </div>
+    <div class="R">
+      <div class="rh">EXTENSION POINTS · SPI</div>
+      <div class="spi">
+        {
+          spis.map((s) => (
+            <div class="row">
+              <span class="nm">{s.name}</span>
+              <span class="ds">{s.desc}</span>
+            </div>
+          ))
+        }
+      </div>
+      <div class="note">
+        // bundled examples — delay · set_variable · branch_on_field · http_request · slack_notify.
+        Illustrations of the contract, not the kernel.
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,30 @@
+---
+import { firingRows } from '../data/content';
+---
+
+<section id="firing" class="shell">
+  <div class="s-head rv">
+    <span class="ix">§01</span>
+    <div>
+      <h2>The firing order</h2>
+      <p class="sub">
+        Five mechanisms turn in the same sequence on every run — deterministic, ordered, recorded end
+        to end. Each fires when its phase comes due.
+      </p>
+    </div>
+  </div>
+  <div class="firing">
+    {
+      firingRows.map((row) => (
+        <div class="frow rv">
+          <span class="deg">{row.deg}</span>
+          <span class="nm">{row.name}</span>
+          <span class="ds" set:html={row.desc} />
+          <svg class="sig" viewBox="0 0 130 34" fill="none" stroke={row.sigStroke} stroke-width="1.5">
+            <path d={row.sig} />
+          </svg>
+        </div>
+      ))
+    }
+  </div>
+</section>

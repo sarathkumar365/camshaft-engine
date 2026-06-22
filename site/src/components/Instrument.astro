@@ -1,0 +1,134 @@
+---
+// The hero centerpiece: a timing instrument that "reads" a live run. A sweep
+// beam travels left→right, progressively lighting each lane's trace and the
+// phase node at its cam-lobe peak. Geometry is fixed in viewBox units; the
+// motion is driven by the client script below (state = beam x / progress k).
+const lanes = [
+  { label: '01 · PLAN', baseY: 62, lineY: 66, trace: 'M200 66 H250 C262 66 266 40 282 40 C298 40 302 66 314 66 H940', node: 282, peakY: 40 },
+  { label: '02 · CLAIM', baseY: 108, lineY: 112, trace: 'M200 112 H372 C384 112 388 86 404 86 C420 86 424 112 436 112 H940', node: 404, peakY: 86 },
+  { label: '03 · EXECUTE', baseY: 154, lineY: 158, trace: 'M200 158 H494 C506 158 510 132 526 132 C542 132 546 158 558 158 H940', node: 526, peakY: 132 },
+  { label: '04 · TRANSITION', baseY: 200, lineY: 204, trace: 'M200 204 H616 C628 204 632 178 648 178 C664 178 668 204 680 204 H940', node: 648, peakY: 178 },
+  { label: '05 · RECOVER', baseY: 246, lineY: 250, trace: 'M200 250 H738 C750 250 754 224 770 224 C786 224 790 250 802 250 H940', node: 770, peakY: 224 },
+];
+---
+
+<div class="instr rv">
+  <div class="instr-bar">
+    <span class="run">RUN&nbsp; PRIORITY_ALERT&nbsp; ›&nbsp; subject-42&nbsp; ›&nbsp; idem WEM1|9f2c…</span>
+    <span class="live"><i></i>WORKER POLLING · 5s</span>
+  </div>
+  <svg viewBox="0 0 1000 300" role="img" aria-label="Timing instrument plotting five workflow steps against a sweep line">
+    <defs>
+      <linearGradient id="trace" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#c8ff2e" stop-opacity="0"></stop>
+        <stop offset=".12" stop-color="#c8ff2e"></stop>
+        <stop offset="1" stop-color="#c8ff2e"></stop>
+      </linearGradient>
+      <filter id="beam" x="-5%" y="-30%" width="110%" height="160%">
+        <feGaussianBlur stdDeviation="1.1" result="b"></feGaussianBlur>
+        <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+      </filter>
+    </defs>
+    <!-- phase ruler -->
+    <g stroke="#272c2e" stroke-width="1">
+      <line x1="60" y1="26" x2="940" y2="26"></line>
+    </g>
+    <g font-family="JetBrains Mono" font-size="9" fill="#4a514d" letter-spacing="1">
+      <g stroke="#272c2e">
+        <line x1="60" y1="22" x2="60" y2="30"></line>
+        <line x1="280" y1="22" x2="280" y2="30"></line>
+        <line x1="500" y1="22" x2="500" y2="30"></line>
+        <line x1="720" y1="22" x2="720" y2="30"></line>
+        <line x1="940" y1="22" x2="940" y2="30"></line>
+      </g>
+      <text x="60" y="16">0°</text><text x="270" y="16">90°</text><text x="490" y="16">180°</text><text
+        x="710"
+        y="16">270°</text><text x="922" y="16">360°</text>
+    </g>
+    <!-- lane labels -->
+    <g font-family="JetBrains Mono" font-size="10" fill="#838d88">
+      {lanes.map((l) => <text x="60" y={l.baseY}>{l.label}</text>)}
+    </g>
+    <!-- faint lane baselines -->
+    <g stroke="#16191b" stroke-width="1">
+      {lanes.map((l) => <line x1="200" y1={l.lineY} x2="940" y2={l.lineY} />)}
+    </g>
+    <!-- unlit lobe traces -->
+    <g fill="none" stroke="#5b6b30" stroke-width="1.6">
+      {lanes.map((l) => <path d={l.trace} />)}
+    </g>
+    <!-- lit trace, revealed left→right by the sweep -->
+    <g fill="none" stroke="url(#trace)" stroke-width="2" filter="url(#beam)">
+      {lanes.map((l) => <path class="lit" d={l.trace} />)}
+    </g>
+    <!-- phase nodes -->
+    <g>
+      {lanes.map((l) => <circle class="pnode" data-x={l.node} cx={l.node} cy={l.peakY} r="3" fill="#3a4226" />)}
+    </g>
+    <!-- sweep -->
+    <g class="sweepg" filter="url(#beam)">
+      <line class="sweep" x1="520" y1="30" x2="520" y2="262" stroke="#c8ff2e" stroke-width="1.2" opacity=".95"></line>
+    </g>
+    <!-- annotations -->
+    <g font-family="JetBrains Mono" font-size="8.5" fill="#4a514d">
+      <text x="290" y="34">delay · due+5m</text>
+      <text x="412" y="80">branch · equalsAny</text>
+      <text x="534" y="126">http_request · POST</text>
+      <text x="656" y="172" fill="#3a4226">dep_count−−</text>
+      <text x="778" y="218" fill="#3a4226">retry · backoff</text>
+    </g>
+  </svg>
+  <div class="instr-foot">
+    <span>SIG · workflow_run_steps</span>
+    <span>SWEEP = due_at clock · one revolution per run</span>
+  </div>
+</div>
+
+<script>
+  // Drive the instrument: one beam x → reveal traces (stroke-dash) + light nodes.
+  // Refs are cached once; only attributes change per frame.
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const sweep = document.querySelector<SVGLineElement>('.sweep');
+  const lits = [...document.querySelectorAll<SVGPathElement>('.lit')].map((p) => {
+    const L = p.getTotalLength();
+    p.style.strokeDasharray = String(L);
+    return { p, L };
+  });
+  const nodes = [...document.querySelectorAll<SVGCircleElement>('.pnode')].map((c) => ({
+    c,
+    x: Number(c.dataset.x),
+  }));
+  const xMin = 200,
+    xMax = 940,
+    dur = 9000;
+
+  // Nothing to drive if the SVG didn't render (defensive — geometry is static).
+  const animatable = sweep !== null && lits.length > 0;
+
+  function paint(x: number) {
+    const k = Math.max(0, Math.min(1, (x - xMin) / (xMax - xMin)));
+    if (sweep) {
+      sweep.setAttribute('x1', String(x));
+      sweep.setAttribute('x2', String(x));
+    }
+    lits.forEach(({ p, L }) => {
+      p.style.strokeDashoffset = String(L * (1 - k));
+    });
+    nodes.forEach((n) => n.c.setAttribute('fill', x >= n.x ? '#c8ff2e' : '#3a4226'));
+  }
+
+  if (!animatable) {
+    // no-op — nothing to paint
+  } else if (reduce) {
+    paint(xMax); // completed run, no motion
+  } else {
+    let t0: number | null = null;
+    function frame(t: number) {
+      if (t0 === null) t0 = t;
+      const k = ((t - t0) % dur) / dur;
+      paint(xMin + (xMax - xMin) * k);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+</script>
