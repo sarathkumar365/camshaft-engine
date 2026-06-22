@@ -27,19 +27,6 @@ const {
     <meta name="description" content={description} />
     <meta name="theme-color" content="#070809" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <!--
-      CSP via meta because GitHub Pages cannot send response headers. The two
-      sha256 values cover the inline reveal + instrument scripts; if you edit
-      either inline script, recompute them (the browser console logs the
-      expected hash on a CSP violation) or the scripts get blocked and the
-      reveal-hidden content never appears. frame-ancestors / HSTS cannot be set
-      via meta — use Cloudflare Pages (honors public/_headers) if you need them.
-    -->
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'sha256-MJclsfabqLFS6AMtcdZPQbStqJz3XdXGrebvb7cHCtQ=' 'sha256-ycsLhB77wH3S7uVXDPSkfw/oiXaopnv1Dcp1UPjT4xc='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests"
-    />
-    <meta name="referrer" content="no-referrer" />
     <!-- Reveal animation hides .rv until JS runs; without JS, show everything. -->
     <noscript>
       <style>

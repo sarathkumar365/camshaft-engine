@@ -15,3 +15,7 @@ target/
 *.class
 *.log
 .DS_Store
+
+# Local Claude Code tooling and the design-handoff reference (kept untracked)
+.claude/
+/design_handoff_camshaft_landing/
